@@ -319,7 +319,7 @@ function put(col,obj){
 }
 function del(col,id){
   if(soloLectura()) return;
-  if(/^(wa|wf|qa|ba)_/.test(id)) descartar(id);
+  if(/^(wa|wf|wi|qa|ba)_/.test(id)) descartar(id);
   delete S[col][id]; EDPC=null; persist();
   if(db&&fbOK) db.ref('productividad/'+col+'/'+id).remove().catch(()=>{});
 }
@@ -344,6 +344,7 @@ function attachFirebase(){
     db.ref('productividad/config').on('value',snap=>{ const v=snap.val(); if(v){ S.config=v; persist(); softRender(); } });
     db.ref('ordenes_trabajo').on('value',snap=>{ otCargar(snap.val()); delete fbErr.ot; if(curTab==='flota') softRender(); agendarSync(); },e=>{ fbErr.ot=e.message; softRender(); });
     db.ref('reparaciones_reales').on('value',snap=>{ reparReales=snap.val()||{}; autoOK.rep=true; delete fbErr.rep; agendarSync(); },e=>{ fbErr.rep=e.message; autoOK.rep=true; agendarSync(); });
+    db.ref('turnos').on('value',snap=>{ flotaTurnos=snap.val()||{}; delete fbErr.insp; agendarSync(); },e=>{ fbErr.insp=e.message; agendarSync(); });
     db.ref('rosters_meta').on('value',snap=>{ rostersMeta=snap.val()||{}; autoOK.meta=true; delete fbErr.meta; agendarSync(); },e=>{ fbErr.meta=e.message; autoOK.meta=true; agendarSync(); });
   });
 }
@@ -565,7 +566,7 @@ function proyeccion(mios,nom,etq){
 function vInicio(c){
   const ts=turnosOrd();
   if(!ts.length){ c.innerHTML=`<div class="empty"><div class="empty-icon">📊</div><div class="empty-txt">Todavía no hay turnos cargados</div><div class="empty-sub wr">Tocá + para crear el primer turno de 14 días de un supervisor</div></div>`; return; }
-  let h=`<div class="note" style="text-align:right;margin:0 0 4px;">v55</div>`;
+  let h=`<div class="note" style="text-align:right;margin:0 0 4px;">v56</div>`;
   SUP_NOMBRES.forEach(n=>{
     const mios=ts.filter(t=>t.supervisor===n); h+=`<div class="sec-hdr">${esc(n)}</div>`;
     if(!mios.length){ h+=`<div class="plan-card"><div class="plan-note">Sin turnos cargados.</div></div>`; return; }
@@ -1692,6 +1693,8 @@ function vEdpEstado(){
 }
 
 /* ═══════════ SINCRONIZACIÓN AUTOMÁTICA DESDE FLOTA (sin carga manual) ═══════════ */
+const INSP_DESDE='2026-07-01'; // inicio del contrato
+let flotaTurnos=null;
 let fbErr={}, reparReales={}, rostersMeta={}, autoOK={rep:false,meta:false}, syncT=0, syncInfo=null;
 function agendarSync(){ clearTimeout(syncT); syncT=setTimeout(()=>{ try{ sincronizarAuto(); }catch(e){ console.error(e); } },900); }
 function descartado(k){ return (S.config.descartados||[]).includes(k); }
@@ -1732,6 +1735,8 @@ function sincronizarAuto(manual){
     emparejar(cand,otsFlotaNorm()).forEach(([t,o])=>{ aplicarPar(t,o); nE++; });
   }
   const ro=flotaOT.length?sincronizarOTs():{nT:0,nW:0}; nT+=ro.nT; nW+=ro.nW;
+  // inspecciones mensuales marcadas como realizadas en Flota
+  const ins=sincronizarInsp(); nW+=ins.nW;
   // QC y backlogs deducidos
   Object.values(S.trabajos).forEach(t=>{
     if(!/auto|roster|flota/.test(t.origen||'')) return;
@@ -1745,10 +1750,38 @@ function sincronizarAuto(manual){
     if((!esBK||bkManual)&&S.backlogs[bid]&&S.backlogs[bid].origen==='auto') del('backlogs',bid);
   });
   try{ valorarRepuestos(); }catch(e){}
-  syncInfo={t:nT,w:nW,e:nE,q:nQ,b:nB,roster:metas.length,reps:Object.keys(reparReales||{}).length,ot:flotaOT.length,hora:new Date()};
+  syncInfo={insp:ins.total,sinT:ins.sinTurno,t:nT,w:nW,e:nE,q:nQ,b:nB,roster:metas.length,reps:Object.keys(reparReales||{}).length,ot:flotaOT.length,hora:new Date()};
   if(!selT&&Object.keys(S.turnos).length){ const u=turnosOrd()[0]; if(u) selT=u.id; }
   if(manual) toast('Sincronizado: '+nT+' turno(s), '+nW+' trabajo(s), '+nE+' con OT de Flota'+(nQ?', '+nQ+' control(es) de calidad':'')+(nB?', '+nB+' backlog(s) estimados':''));
-  if(nT||nW||nE||nQ||nB) softRender();
+  if(nT||nW||nE||nQ||nB||ins.nDel) softRender();
+}
+
+// Inspecciones mensuales: Flota las guarda en "turnos" (pm INSP). Cuentan las marcadas como realizadas;
+// las generadas por una OT ya entran por las OT. Se asignan al turno de 14 días que cubre la fecha.
+function sincronizarInsp(){
+  const r={nW:0,nDel:0,total:0,sinTurno:0};
+  if(!flotaTurnos) return r;
+  const clave=(u,f)=>String(u||'').toUpperCase()+'|'+String(f||'').slice(0,7);
+  const otras=new Set(Object.values(S.trabajos).filter(x=>x.reparacion==='Inspección mensual'&&!x.inspKey).map(x=>clave(x.unidad,x.fecha)));
+  const vigentes=new Set();
+  Object.values(flotaTurnos).forEach(e=>{
+    if(!e||e.pm!=='INSP'||!e.cumplido||e.origenOT||!e.dom||!e.fecha||e.fecha<INSP_DESDE) return;
+    r.total++;
+    const id='wi_'+String(e.id).replace(/[^a-zA-Z0-9_-]/g,'_');
+    if(otras.has(clave(e.dom,e.fecha))||descartado(id)) return;
+    const T=Object.values(S.turnos).find(t=>t.supervisor!==SUP_MENSUAL&&enTurno(t,e.fecha));
+    if(!T){ r.sinTurno++; return; }
+    vigentes.add(id);
+    const dato={id,turnoId:T.id,fecha:e.fecha,unidad:String(e.dom).toUpperCase()};
+    if(S.trabajos[id]){ putSi('trabajos',dato); return; }
+    put('trabajos',Object.assign(dato,{ot:'',condicion:'programado',reparacion:'Inspección mensual',descripcion:'Inspección mensual realizada (marcada en Flota Vicuña)',repuestos:[],moFact:null,repFact:null,origen:'insp',inspKey:String(e.id),creado:Date.now()})); r.nW++;
+  });
+  // si se reabre o borra en Flota (o llega por roster u OT), se quita sin marcarla como descartada
+  Object.keys(S.trabajos).filter(id=>id.startsWith('wi_')&&!vigentes.has(id)).forEach(id=>{
+    delete S.trabajos[id]; EDPC=null; persist(); r.nDel++;
+    if(db&&fbOK) db.ref('productividad/trabajos/'+id).remove().catch(()=>{});
+  });
+  return r;
 }
 
 // OT de Flota (historial completo, también períodos viejos sin roster): se asignan al supervisor y a su turno de 14 días
@@ -2201,7 +2234,7 @@ function vAjustes(c){
   <div class="note">Define qué importe de las OT de Flota se toma al importar, y en qué moneda se muestran y cargan los montos.</div>
   <div class="sec-hdr">Tipos de reparación</div><div class="fg"><textarea class="fta" id="aTip" style="min-height:180px;" onchange="S.config.tipos=this.value.split('\\n').map(x=>x.trim()).filter(Boolean);putCfg();toast('Lista guardada')">${esc(tipos().join('\n'))}</textarea></div><div class="note">Una por línea. Es la lista que aparece en el formulario de trabajos.</div>
   <div class="sec-hdr">Informes</div><div class="fg"><label class="fl">Elaborado por</label><input class="fi" value="${esc(cfg('elaboradoPor'))}" onchange="S.config.elaboradoPor=this.value.trim();putCfg()"></div><div class="fg"><label class="fl">Cargo</label><input class="fi" value="${esc(cfg('cargoElab'))}" onchange="S.config.cargoElab=this.value.trim();putCfg()"></div>
-  <div class="note">Versión de la app: v55</div>
+  <div class="note">Versión de la app: v56</div>
   <div class="sec-hdr">Copia de seguridad</div><div class="btn-row"><button class="btn-secondary" onclick="backup()">⬇ Exportar datos (JSON)</button><label class="btn-secondary" style="text-align:center;cursor:pointer;">⬆ Importar<input type="file" accept=".json" style="display:none" onchange="restore(this.files[0])"></label></div>
   <div class="sec-hdr">Sesión</div><button class="btn-danger" style="width:100%" onclick="logout()">Cerrar sesión</button>`;
 }
