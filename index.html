@@ -201,6 +201,14 @@ textarea{border:1.5px solid #1d4a85;border-radius:10px;padding:10px;font-family:
 textarea:focus,input:focus{outline:none;border-color:#35d0ff;box-shadow:0 0 8px rgba(53,208,255,.5);}
 .toast{background:linear-gradient(180deg,#0a2352,#06173a);border:1px solid #35d0ff77;color:#e6f6ff;box-shadow:0 0 16px rgba(53,208,255,.35);}
 ::-webkit-scrollbar{width:8px;height:8px;}::-webkit-scrollbar-thumb{background:#1d4a85;border-radius:4px;}::-webkit-scrollbar-track{background:#040d24;}
+.nav-acc{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+.nav-pill{height:32px;padding:0 11px;border-radius:99px;border:1px solid #35d0ff77;background:rgba(53,208,255,.15);color:#e6f6ff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.nav-pill[hidden]{display:none;}
+@media (max-width:560px){ .nav-pill{width:34px;padding:0;overflow:hidden;font-size:0;} .nav-pill::before{font-size:16px;content:'❓';} #bAsis::before{content:'🤖';} .brand-title{font-size:13px;} .brand-sub{font-size:10px;} }
+.ay-item{border:1px solid rgba(53,208,255,.28);border-radius:12px;margin-bottom:8px;background:rgba(6,22,56,.6);}
+.ay-item summary{padding:12px;font-weight:700;font-size:14px;cursor:pointer;color:#e6f6ff;}
+.ay-item ol,.ay-item ul{margin:0;padding:0 14px 12px 32px;font-size:13px;line-height:1.55;color:#bfdcf5;}
+.ay-item p{margin:0;padding:0 14px 12px;font-size:12.5px;color:#9cc3e6;}
 </style>
 </head>
 <body>
@@ -216,7 +224,7 @@ textarea:focus,input:focus{outline:none;border-color:#35d0ff;box-shadow:0 0 8px 
           <div class="brand-sub" id="brandSub">Taller Livianos · KPI por supervisor</div>
         </div>
       </div>
-      <button class="btn-add-nav" onclick="onAdd()" aria-label="Agregar">+</button>
+      <div class="nav-acc"><button type="button" class="nav-pill" id="bAsis" onclick="abrirAsistente()" hidden title="Copia un resumen y abre el asistente">🤖 Asistente</button><button type="button" class="nav-pill" onclick="abrirAyuda()" title="Paso a paso de cada función">❓ Ayuda</button><button class="btn-add-nav" onclick="onAdd()" aria-label="Agregar">+</button></div>
     </div>
     <div class="tabbar" id="tabbar">
       <button class="tab-btn active" data-tab="inicio" onclick="setTab('inicio',this)">Inicio</button>
@@ -566,7 +574,7 @@ function proyeccion(mios,nom,etq){
 function vInicio(c){
   const ts=turnosOrd();
   if(!ts.length){ c.innerHTML=`<div class="empty"><div class="empty-icon">📊</div><div class="empty-txt">Todavía no hay turnos cargados</div><div class="empty-sub wr">Tocá + para crear el primer turno de 14 días de un supervisor</div></div>`; return; }
-  let h=`<div class="note" style="text-align:right;margin:0 0 4px;">v56</div>`;
+  let h=`<div class="note" style="text-align:right;margin:0 0 4px;">v57</div>`;
   SUP_NOMBRES.forEach(n=>{
     const mios=ts.filter(t=>t.supervisor===n); h+=`<div class="sec-hdr">${esc(n)}</div>`;
     if(!mios.length){ h+=`<div class="plan-card"><div class="plan-note">Sin turnos cargados.</div></div>`; return; }
@@ -2234,12 +2242,71 @@ function vAjustes(c){
   <div class="note">Define qué importe de las OT de Flota se toma al importar, y en qué moneda se muestran y cargan los montos.</div>
   <div class="sec-hdr">Tipos de reparación</div><div class="fg"><textarea class="fta" id="aTip" style="min-height:180px;" onchange="S.config.tipos=this.value.split('\\n').map(x=>x.trim()).filter(Boolean);putCfg();toast('Lista guardada')">${esc(tipos().join('\n'))}</textarea></div><div class="note">Una por línea. Es la lista que aparece en el formulario de trabajos.</div>
   <div class="sec-hdr">Informes</div><div class="fg"><label class="fl">Elaborado por</label><input class="fi" value="${esc(cfg('elaboradoPor'))}" onchange="S.config.elaboradoPor=this.value.trim();putCfg()"></div><div class="fg"><label class="fl">Cargo</label><input class="fi" value="${esc(cfg('cargoElab'))}" onchange="S.config.cargoElab=this.value.trim();putCfg()"></div>
-  <div class="note">Versión de la app: v56</div>
+  <div class="note">Versión de la app: v57</div>
   <div class="sec-hdr">Copia de seguridad</div><div class="btn-row"><button class="btn-secondary" onclick="backup()">⬇ Exportar datos (JSON)</button><label class="btn-secondary" style="text-align:center;cursor:pointer;">⬆ Importar<input type="file" accept=".json" style="display:none" onchange="restore(this.files[0])"></label></div>
   <div class="sec-hdr">Sesión</div><button class="btn-danger" style="width:100%" onclick="logout()">Cerrar sesión</button>`;
 }
 function backup(){ dl(new Blob([JSON.stringify(S)],{type:'application/json'}),'productividad_vicuna_'+hoyISO()+'.json'); }
 function restore(f){ if(!f) return; const r=new FileReader(); r.onload=e=>{ try{ const d=JSON.parse(e.target.result); COLS.forEach(c=>Object.values(d[c]||{}).forEach(o=>put(c,o))); if(d.config){ Object.assign(S.config,d.config); putCfg(); } toast('Datos importados'); render(); }catch(err){ toast('Archivo inválido'); } }; r.readAsText(f); }
+
+/* ═══════════ AYUDA: paso a paso de cada función ═══════════ */
+// r = roles que la ven; p = pasos; n = nota al pie
+const TODOS=['admin','carga','lectura'], CARGAN=['admin','carga'], ADM=['admin'];
+const AYUDA=[
+ {t:'🔑 Entrar, salir y roles',r:TODOS,p:['Abrí la app e ingresá tu PIN; después tocá Ingresar.','Administrador: ve y usa todo.','Supervisor: Turno, Calendario, Flota y Stock, sin montos.','Supervisor Vicuña: solo lectura (Inicio, Turno, Calendario, Flota y Stock).','Para salir o cambiar de PIN: el administrador usa Ajustes → Cerrar sesión; los demás, cerrando la pestaña.']},
+ {t:'🔄 Datos automáticos desde Flota Vicuña',r:TODOS,p:['Los rosters, reparaciones, órdenes de trabajo e inspecciones realizadas se traen solos de Flota.','Se sincroniza al abrir la app con PIN de administrador o de supervisor. En solo lectura no sincroniza.','El estado se ve arriba de la pestaña Flota; ahí está el botón para sincronizar a mano.','Las inspecciones mensuales tienen que estar marcadas como realizadas en Flota y caer dentro de un turno cargado.']},
+ {t:'📊 Inicio: indicadores por supervisor',r:['admin','lectura'],p:['Tocá Inicio.','En "Período a ver" elegí el turno de cada supervisor.','Mirá las tarjetas: trabajos, programados, imprevistos, backlogs, inspecciones y repuestos.','En "Gráficos de…" elegí el período seleccionado o todos los acumulados.','Abajo, en "Historial de turnos", tocá un turno para abrir su detalle.']},
+ {t:'🗓️ Crear, editar o borrar un turno',r:CARGAN,p:['Tocá el botón +. En Inicio abre directo "Nuevo turno"; en las demás pestañas elegí "Nuevo turno de 14 días".','Elegí el supervisor y la fecha de inicio. El fin se calcula solo (14 días; mes completo para Diego Ares).','Tocá Guardar.','Para editarlo: pestaña Turno → Editar.','Para borrarlo: Editar → Eliminar. Se borran también los trabajos, backlogs e inspecciones de ese turno.']},
+ {t:'📋 Turno: ver el detalle',r:TODOS,p:['Tocá Turno.','Elegí el turno o período arriba.','Vas a ver los indicadores, los trabajos por tipo, los repuestos usados, los trabajos, backlogs e inspecciones.']},
+ {t:'🔧 Cargar un trabajo a mano',r:CARGAN,p:['En Turno, elegí el turno y tocá "+ Trabajo" (o el botón + → Trabajo realizado).','Completá fecha, patente, condición y tipo de reparación. N° de OT y descripción son opcionales.','Con "+ Repuesto" agregás los repuestos usados.','Tocá Guardar. Para corregirlo o borrarlo, tocá el trabajo en la lista.']},
+ {t:'📌 Cargar un backlog realizado',r:CARGAN,p:['En Turno tocá "+ Backlog".','Completá fecha, patente y qué pendiente se cerró.','Tocá Guardar.']},
+ {t:'✅ Cargar una inspección de calidad',r:CARGAN,p:['En Turno tocá "+ Inspección".','Completá fecha, patente y resultado (Conforme, Con observaciones o No conforme).','Tocá Guardar.'],n:'Es el control de calidad. Las inspecciones mensuales vienen de Flota.'},
+ {t:'📅 Calendario',r:TODOS,p:['Tocá Calendario y elegí el turno arriba: queda marcado con franja rosada.','Con las flechas cambiás de mes.','Puntos: celeste = trabajo realizado, verde = inspección mensual, rojo = programado, naranja = backlog.','Tocá un día para ver qué se hizo en esa fecha.']},
+ {t:'🚚 Flota: importar OT de Flota a mano',r:CARGAN,p:['Normalmente entran solas; usalo solo si falta alguna.','En Flota elegí el turno y el filtro de OT.','Tildá las OT (o "Seleccionar todas").','Tocá "Importar seleccionadas" y revisá el tipo de reparación.']},
+ {t:'📥 Flota: cargar informes y archivo mensual',r:CARGAN,p:['En Flota, bajá a "Manual: cargar informes".','Elegí el botón que corresponde: cambio de turno (Excel), OT valorizadas de Taller Mina o Taller Sede (PDF), informe de indicadores (PDF) o archivo mensual de backlogs y repuestos.','Seleccioná el archivo.','Revisá la vista previa y confirmá con el botón para importar o aplicar.'],n:'Mina y Sede repiten la numeración de OT: usá siempre el botón del taller correcto.'},
+ {t:'📄 Flota: planilla propia en Excel',r:CARGAN,p:['En Flota, "Carga manual desde Excel / CSV".','Elegí qué vas a importar (trabajos, backlogs o inspecciones).','Tocá "Elegir planilla propia" y revisá a qué columna corresponde cada dato.','Tocá Importar. Con "Descargar plantilla Excel" tenés el modelo.']},
+ {t:'💲 Precios, stock valorado y kit PM 5.000 km',r:CARGAN,p:['En Flota tocá "Cargar lista de precios" o "Cargar stock valorado", elegí el archivo, revisá el mes y guardá.','En el kit del PM 5.000 km tocá "+ Agregar repuesto al kit" y completá cantidad y repuesto.','El kit se usa cuando una OT de PM 5.000 km no trae repuestos.']},
+ {t:'🧰 Pedidos de repuestos',r:CARGAN,p:['En Flota tocá "Pedidos de repuestos" del supervisor (Excel, PDF o foto; podés elegir varios), o "Cargar pedido de repuestos a mano".','Revisá cada línea, sobre todo si se leyó de una foto.','Guardá. Los ya cargados quedan sin tildar para no duplicar.','Abajo, en "Pedidos de repuestos cargados", podés verlos, editarlos o quitarlos.']},
+ {t:'📦 Reporte de stock y envíos (en tránsito)',r:CARGAN,p:['Reporte de cantidades: Flota → "Cargar reporte de stock", revisá la fecha y guardá.','Envío: Flota → "Cargar envío de repuestos" (remito) o "a mano". Verificá N° de remito, códigos y cantidades, y guardá.','Cuando llega, en "Envíos de repuestos cargados" tocá "En tránsito" para pasarlo a "Recibido".']},
+ {t:'🧾 EDP (Estado de Pago) del mes',r:ADM,p:['Flota → "Cargar EDP del mes" y elegí el Excel o PDF (también el respaldo firmado en ZIP o fotos).','Revisá el mes, el estado y el tipo de cambio.','Tocá "Guardar EDP".','Cuando el cliente lo aprueba, cambiá el estado a "Aprobado" en "EDP cargados": recién ahí cuenta como facturado.']},
+ {t:'🏷️ Stock: consultar y descargar',r:TODOS,p:['Tocá Stock.','Elegí la fuente de cantidades y el período de consumos y pedidos.','Buscá por código o descripción, o tildá "Solo con tránsito, consumo o pedido".','Tocá "Descargar Excel". Si tu rol ve montos, también está el informe de stock en Word y PDF.']},
+ {t:'📑 Informes',r:ADM,p:['Tocá Informes y elegí el turno arriba.','Informe del turno: tocá Word, PDF o Excel.','Informe de stock: Word o PDF.','Comparativo de supervisores: Word, PDF o Excel.'],n:'Salen con el formato de Freddy El Taller; el Word queda editable.'},
+ {t:'⚙️ Ajustes y copia de seguridad',r:ADM,p:['Tocá Ajustes.','Podés cambiar la moneda, los tipos de reparación (uno por línea) y quién elabora los informes.','"Exportar datos (JSON)" guarda una copia; "Importar" la vuelve a cargar.']},
+ {t:'🤖 Asistente',r:ADM,p:['Tocá 🤖 Asistente: copia un resumen de la app y abre el chat.','En el chat tocá Datos, pegá con Ctrl+V y tocá Guardar datos.','Escribí tu pregunta.','Cuando cambien los datos, repetí los pasos para actualizarlo.'],n:'Funciona con tu cuenta de Claude. Si el navegador bloquea la ventana, permití las ventanas emergentes.'}
+];
+const ayudaDe=rol=>AYUDA.filter(a=>a.r.indexOf(rol)>-1);
+function abrirAyuda(){
+  openSheet('Ayuda · paso a paso',`<div class="note" style="margin:0 0 8px;">Tocá un tema para ver los pasos.</div>`+ayudaDe(userRole).map(a=>`<details class="ay-item"><summary>${a.t}</summary><ol>${a.p.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${a.n?`<p>${esc(a.n)}</p>`:''}</details>`).join(''),'');
+}
+
+/* ═══════════ ASISTENTE: copia un resumen y abre el chat ═══════════ */
+const ASIS_URL='https://claude.ai/artifact/AAVczwxaATupqRRjvcwCeR';
+function resumenAsistente(){
+  const lim=v=>String(v==null?'':v).replace(/[\r\n|]+/g,' ').trim();
+  const L=['Resumen de la app Productividad Vicuña, tomado el '+new Date().toLocaleString('es-AR')+'. Montos en '+cfg('moneda')+'.','','TURNOS (supervisor | inicio | fin | trabajos | programados | imprevistos | backlogs | insp. calidad | repuestos u. | mano de obra | repuestos | facturado):'];
+  turnosOrd().forEach(t=>{ const k=kpiTurno(t.id); L.push([t.supervisor,t.inicio,t.fin,k.total,k.prog,k.imprev,k.backlogs,k.qcTotal,Math.round(k.repUnid||0),Math.round(k.mo||0),Math.round(k.rep||0),Math.round(k.fact||0)].join(' | ')); });
+  const sup=x=>{ const T=S.turnos[x.turnoId]; return T?T.supervisor:''; };
+  const orden=c=>Object.values(S[c]).sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||'')));
+  L.push('','AYUDA DE LA APP:'); ayudaDe('admin').forEach(a=>L.push(a.t+': '+a.p.join(' ')+(a.n?' '+a.n:'')));
+  L.push('','BACKLOGS (fecha | supervisor | patente | descripción):'); orden('backlogs').slice(0,300).forEach(x=>L.push([x.fecha,sup(x),x.unidad,lim(x.descripcion).slice(0,100)].join(' | ')));
+  L.push('','INSPECCIONES DE CALIDAD (fecha | supervisor | patente | resultado):'); orden('qc').slice(0,300).forEach(x=>L.push([x.fecha,sup(x),x.unidad,x.resultado].join(' | ')));
+  L.push('','TRABAJOS, del más nuevo al más viejo (fecha | supervisor | patente | OT | condición | tipo | repuestos | descripción):');
+  let largo=L.join('\n').length, fuera=0;
+  orden('trabajos').forEach(x=>{ const f=[x.fecha,sup(x),x.unidad,x.ot||'',x.condicion,x.reparacion,(x.repuestos||[]).map(r=>lim((r.cant||1)+'x '+(r.desc||r.codigo||''))).join('; ').slice(0,200),lim(x.descripcion).slice(0,120)].join(' | ');
+    if(fuera||largo+f.length>360000){ fuera++; return; } largo+=f.length+1; L.push(f); });
+  if(fuera) L.push('(Quedaron '+fuera+' trabajos más viejos fuera del resumen.)');
+  return L.join('\n');
+}
+function copiarTexto(txt){
+  const ta=document.createElement('textarea'); ta.value=txt; ta.style.cssText='position:fixed;opacity:0;'; document.body.appendChild(ta); ta.select();
+  let ok=false; try{ ok=document.execCommand('copy'); }catch(e){} ta.remove(); return ok;
+}
+function abrirAsistente(){
+  if(!esAdmin()) return;
+  let ok=false; try{ ok=copiarTexto(resumenAsistente()); }catch(e){ console.error(e); }
+  const w=window.open(ASIS_URL,'pvAsistente','popup=yes,width=470,height=740,left='+Math.max(0,(screen.availWidth||1200)-490)+',top=50');
+  openSheet('Asistente',`<div class="alert alert-info">${ok?'<b>Resumen copiado.</b> En el chat tocá <b>Datos</b>, pegalo con Ctrl+V y tocá <b>Guardar datos</b>.':'<b>No pude copiar el resumen.</b> Volvé a tocar el botón Asistente.'}</div>${w?'':'<div class="note">El navegador bloqueó la ventana. Usá este enlace:</div>'}<a class="btn-secondary" style="display:block;text-align:center;text-decoration:none;" href="${ASIS_URL}" target="_blank" rel="noopener">Abrir el asistente</a>`,'');
+}
 
 /* ═══════════ ACCESO POR PIN (mismos PIN y roles que Flota Vicuña) ═══════════ */
 const NOMBRE_ROL={admin:'Admin',carga:'Supervisor',lectura:'Supervisor Vicuña'};
@@ -2264,6 +2331,7 @@ function aplicarRol(){
   if(!esAdmin()){ document.querySelectorAll('[data-tab=informes],[data-tab=ajustes]').forEach(b=>b.style.display='none'); if(!tabPermitida(curTab)||curTab==='informes'||curTab==='ajustes') curTab=(p||['inicio'])[0]; }
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===curTab));
   const bs=$('brandSub'); bs.textContent='Taller Livianos · '+NOMBRE_ROL[userRole]+(userRole==='lectura'?' · Solo lectura':'');
+  $('bAsis').hidden=!esAdmin();
   attachFirebase(); render();
 }
 (function(){ const s=sessionStorage.getItem('pv_role'); if(s==='admin'||s==='carga'||s==='lectura'){ userRole=s; aplicarRol(); } else mostrarLogin(); })();
